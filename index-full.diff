@@ -1,0 +1,178 @@
+--- /mnt/user-data/uploads/index.html	2026-09-20 21:42:10.576153000 +0000
++++ /home/claude/fq/index.html	2026-09-21 06:11:11.172093120 +0000
+@@ -290,6 +290,7 @@
+ <div class="line"><span class="lbl">Estimated production time</span><span class="val" id="r_time">—</span></div>
+ <div class="line discount"><span class="lbl">Batch discount</span><span class="val" id="r_discount">0%</span></div>
+ <div class="total-block"><div class="tl">Customer total — <span id="r_qtylabel">1 unit</span></div><div class="tv" id="r_total">₦0</div><div class="turnaround">EST. TURNAROUND — <b id="r_turnaround">—</b> · ESTIMATE VALID 7 DAYS</div></div>
++<div id="r_min_order_note" class="note hidden" style="border-left-color:var(--warn)"></div>
+ <div id="processCompare" class="hidden" style="margin-top:14px;padding-top:14px;border-top:1px dashed var(--border)">
+ <div style="font-size:11px;color:var(--dim);text-transform:uppercase;letter-spacing:.06em;margin-bottom:8px">Compare processes for this part</div>
+ <div id="processCompareBody" style="display:flex;flex-direction:column;gap:8px"></div>
+@@ -371,8 +372,8 @@
+ 
+ <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+ <script>
+-window.FABQUOTE_SUPABASE_URL = "https://kefjbkzihmziovvhhueu.supabase.co";
+-window.FABQUOTE_SUPABASE_KEY = "sb_publishable_3khyOwuggvMfSiMnuHIXsg_GYR5UGfs";
++window.FABQUOTE_SUPABASE_URL = "https://uoqczltfifgwomnmestg.supabase.co";
++window.FABQUOTE_SUPABASE_KEY = "sb_publishable_s6edMJRTU8i-CtXTTc-bqA_mK_LgGGQ";
+ window.fabquoteSupabase = window.supabase.createClient(
+   window.FABQUOTE_SUPABASE_URL,
+   window.FABQUOTE_SUPABASE_KEY
+@@ -545,6 +546,15 @@
+ // quote_ref at submission — so the reference the customer reviews is the same one that
+ // ends up in Supabase/email/WhatsApp, not a different number generated after the fact.
+ let pendingQuoteRef = null;
++// Crypto-random ref (not a timestamp) — the ?track= lookup runs on this value, and it's the
++// only thing standing between one customer's order status and everyone else's, so it must
++// not be guessable or enumerable from when an order was placed.
++function randomRef(prefix){
++ const bytes=new Uint8Array(6); crypto.getRandomValues(bytes);
++ const b32='ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // no 0/O/1/I ambiguity
++ let s=''; for(const b of bytes) s+=b32[b%32];
++ return `${prefix}-${s}`;
++}
+ // Holds the result of the automated DFM (design-for-manufacturability) check run
+ // against the last successfully parsed 3D mesh — null whenever no mesh has been
+ // analyzed yet (manual entry, laser service, or a failed parse), which is also the
+@@ -572,6 +582,7 @@
+     engraveAreaRate: 55,     // ₦ per cm² of raster/fill engrave area
+     margin: 0.18,             // modest retail margin after operating-cost allowance
+     minOrder: 1800,
++    minMaterialFraction: 0,  // floor on total material charge, as a fraction of one sheet's price (0 = off, clamp 0-1). minOrder is the real safety net for small jobs.
+     materials: {
+       // Approximate 4×8 ft retail sheet benchmarks, rounded for customer pricing.
+       // Current Lagos listings show 3 mm acrylic around ₦40k–₦53k and MDF around ₦27k.
+@@ -669,6 +680,10 @@
+     if(remote[`fdm_${k}`]!==undefined){SHOP.fdm[k]=Number(remote[`fdm_${k}`]);applied=true}
+     if(remote[`resin_${k}`]!==undefined){SHOP.resin[k]=Number(remote[`resin_${k}`]);applied=true}
+   });
++  if(remote.laser_minMaterialFraction!==undefined){
++    const v=Number(remote.laser_minMaterialFraction);
++    if(Number.isFinite(v)){SHOP.laser.minMaterialFraction=clamp(v,0,1);applied=true}
++  }
+   if(remote.queue_days!==undefined){SHOP.queueDays=Math.max(0,Number(remote.queue_days)||0);applied=true}
+   return applied;
+ }
+@@ -1683,10 +1698,11 @@
+  if(laserNestingResult && laserNestingResult.total>=qty && laserNestingResult.placed>=qty){
+    const eff=Math.max(0.35,Math.min(0.96,laserNestingResult.efficiency));
+    const allocated=price*(batchFootprint/(sheetArea*eff));
+-   const totalMaterial=Math.max(allocated,Math.min(price*0.03,price))*(1+waste);
++   const materialFloor=Math.min(price*clamp(SHOP.laser.minMaterialFraction,0,1),price);
++   const totalMaterial=Math.max(allocated,materialFloor)*(1+waste);
+    unit=totalMaterial/qty;
+    sheets=totalMaterial/(price*(1+waste));
+-   info=`geometry-aware nest · ~${Math.round(eff*100)}% utilization · ${qty} part(s)`;
++   info=`geometry-aware nest · ~${Math.round(eff*100)}% utilization · ${qty} part(s)`+(materialFloor>allocated?' · minimum material charge applied':'');
+  }else if(qty>=threshold){
+    sheets=nestingSheets;
+    const consumed=sheets*price;
+@@ -1696,10 +1712,11 @@
+  }else{
+    const packingEfficiency=Math.max(0.50,Math.min(0.95,rectEfficiency));
+    const allocated=price*(exactSheetFraction/packingEfficiency);
+-   const totalMaterial=Math.max(allocated,Math.min(price*0.03,price))*(1+waste);
++   const materialFloor=Math.min(price*clamp(SHOP.laser.minMaterialFraction,0,1),price);
++   const totalMaterial=Math.max(allocated,materialFloor)*(1+waste);
+    unit=totalMaterial/qty;
+    sheets=exactSheetFraction;
+-   info=`allocated material ${(exactSheetFraction*100).toFixed(2)}% of sheet · geometry-aware nest pending`;
++   info=`allocated material ${(exactSheetFraction*100).toFixed(2)}% of sheet · geometry-aware nest pending`+(materialFloor>allocated?' · minimum material charge applied':'');
+  }
+ 
+  return {unit,qtyCost:unit*qty,sheets,info,mult:cfg.mult,speed:cfg.speed,engraveFillRate:cfg.engraveFillRate};
+@@ -1716,12 +1733,12 @@
+  const engraveCharge=((engraveLen/10)*SHOP.laser.engraveLineRate*mat.mult+engraveArea*SHOP.laser.engraveAreaRate*mat.mult)*qty;
+  const processCharge=cutCharge+engraveCharge;
+  const base=(mat.qtyCost+machineCost+processCharge+setup),discount=Math.min(.20,Math.max(0,qty-1)*.02);
+- const production=(mat.qtyCost+machineCost+processCharge)*(1-discount),preMargin=production+setup,total=Math.max(SHOP.laser.minOrder,preMargin/(1-SHOP.laser.margin));
++ const production=(mat.qtyCost+machineCost+processCharge)*(1-discount),preMargin=production+setup,total=preMargin/(1-SHOP.laser.margin),belowMinOrder=total<SHOP.laser.minOrder;
+  const nested=!!laserNestingResult, isRaster=laserRasterCoverage!=null;
+  let confidence=nested?'high':'medium', confidenceText=nested?'High — geometry-aware nesting used':'Medium — geometry parsed; nesting may use fallback';
+  if(isRaster){confidence='low';confidenceText='Low — raster auto-trace, engrave area only. Not a cut-ready path; needs human review before production.'}
+  const detailBits=[mat.info]; if(engraveLen>0)detailBits.push(`${round(engraveLen,0)} mm engrave line`); if(engraveArea>0)detailBits.push(`${round(engraveArea,1)} cm² engrave area`);
+- return {material:mat.qtyCost,machine:machineCost,process:cutCharge,engrave:engraveCharge,setup,total,discount,timeH,totalH:timeH*qty,turn:turnaround(timeH*qty),machineName:`CO₂ LASER · ${$('l_material').selectedOptions[0].text.toUpperCase()}`,detail:detailBits.join(' · '),profit:total-preMargin,base,confidence,confidenceText};
++ return {material:mat.qtyCost,machine:machineCost,process:cutCharge,engrave:engraveCharge,setup,total,discount,timeH,totalH:timeH*qty,turn:turnaround(timeH*qty),machineName:`CO₂ LASER · ${$('l_material').selectedOptions[0].text.toUpperCase()}`,detail:detailBits.join(' · '),profit:total-preMargin,base,confidence,confidenceText,belowMinOrder,minOrder:SHOP.laser.minOrder};
+ }
+ function fdmQuote(){
+  const qty=Math.max(1,Math.floor(num('p_qty',1))),V=Math.max(0,num('p_vol')),W=Math.max(.1,num('p_w')),D=Math.max(.1,num('p_d')),H=Math.max(.1,num('p_height')),infill=clamp(num('p_infill'),0,100)/100,layer=Math.max(.04,num('p_layerh')),walls=Math.max(1,Math.floor(num('p_walls',3))),nozzle=Math.max(.2,num('p_nozzle',.4)),flow=Math.max(.1,num('p_flow',12)),over=num('p_layer_overhead',2.5),support=clamp(num('p_support',8),0,100)/100,failure=clamp(num('p_failure',5),0,50)/100;
+@@ -1731,17 +1748,17 @@
+  const internal=Math.max(0,V*1000-shell-topBottom),extruded=(shell+topBottom+internal*infill)*(1+support);
+  let grams=extruded/1000*(+$('p_material_fdm').selectedOptions[0].dataset.density),layers=Math.ceil(H/layer),timeH=(extruded/(flow*3600))+(layers*over/3600);
+  if($('fdm_mode').value==='slicer' && num('fdm_slicer_g')>0 && num('fdm_slicer_min')>0){grams=num('fdm_slicer_g');timeH=num('fdm_slicer_min')/60;}
+- const material=grams*SHOP.fdm.filament[$('p_material_fdm').value]*qty,machine=timeH*SHOP.fdm.machineRate*qty,setup=SHOP.fdm.setup,discount=Math.min(.10,Math.max(0,qty-1)*.01),production=(material+machine)*(1-discount),pre=production+setup,total=Math.max(SHOP.fdm.minOrder,pre/(1-SHOP.fdm.margin));
++ const material=grams*SHOP.fdm.filament[$('p_material_fdm').value]*qty,machine=timeH*SHOP.fdm.machineRate*qty,setup=SHOP.fdm.setup,discount=Math.min(.10,Math.max(0,qty-1)*.01),production=(material+machine)*(1-discount),pre=production+setup,total=pre/(1-SHOP.fdm.margin),belowMinOrder=total<SHOP.fdm.minOrder;
+  const slicerConfirmed=$('fdm_mode').value==='slicer' && num('fdm_slicer_g')>0 && num('fdm_slicer_min')>0;
+- return {material,machine,process:0,setup,total,discount,timeH,totalH:timeH*qty,turn:turnaround(timeH*qty),machineName:`BAMBU LAB A1 · ${$('p_material_fdm').selectedOptions[0].text.toUpperCase()}`,detail:`${round(grams,1)} g/part · ${layers} layers`,profit:total-pre,base:pre,confidence:slicerConfirmed?'high':'medium',confidenceText:slicerConfirmed?'High — slicer-confirmed material and time':'Medium — pre-slicer estimate'};
++ return {material,machine,process:0,setup,total,discount,timeH,totalH:timeH*qty,turn:turnaround(timeH*qty),machineName:`BAMBU LAB A1 · ${$('p_material_fdm').selectedOptions[0].text.toUpperCase()}`,detail:`${round(grams,1)} g/part · ${layers} layers`,profit:total-pre,base:pre,confidence:slicerConfirmed?'high':'medium',confidenceText:slicerConfirmed?'High — slicer-confirmed material and time':'Medium — pre-slicer estimate',belowMinOrder,minOrder:SHOP.fdm.minOrder};
+ }
+ function resinQuote(){
+  const qty=Math.max(1,Math.floor(num('p_qty',1))),V=Math.max(0,num('p_vol')),H=Math.max(.1,num('p_height')),lh=Math.max(.01,num('r_layerh')),exp=Math.max(0,num('r_exposure')),lift=Math.max(0,num('r_lift')),settle=Math.max(0,num('r_settle')),delay=Math.max(0,num('r_delay')),support=clamp(num('r_support',20),0,100)/100,waste=clamp(num('r_waste',8),0,100)/100,post=Math.max(0,num('r_post'));
+  let resinMl=V*(1+support)*(1+waste),layers=Math.ceil(H/lh),timeH=layers*(exp+lift+settle+delay)/3600;
+  const slicerConfirmed=$('r_mode').value==='slicer'&&num('r_slicer_ml')>0&&num('r_slicer_min')>0;
+  if(slicerConfirmed){resinMl=num('r_slicer_ml');timeH=num('r_slicer_min')/60;}
+- const machine=timeH*SHOP.resin.machineRate*qty,material=resinMl*SHOP.resin.resin[$('p_material_resin').value]*qty,setup=SHOP.resin.setup,discount=Math.min(.08,Math.max(0,qty-1)*.01),production=(material+machine)*(1-discount),pre=production+setup,total=Math.max(SHOP.resin.minOrder,pre/(1-SHOP.resin.margin));
+- return {material,machine,process:0,setup,total,discount,timeH:timeH+post,totalH:(timeH+post)*qty,turn:turnaround((timeH+post)*qty),machineName:`ELEGOO SATURN 4 · ${$('p_material_resin').selectedOptions[0].text.toUpperCase()}`,detail:`${round(resinMl,1)} ml/part · ${layers} layers`,profit:total-pre,base:pre,confidence:slicerConfirmed?'high':'medium',confidenceText:slicerConfirmed?'High — slicer-confirmed resin and time':'Medium — exposure/lift model; support layout can change usage'};
++ const machine=timeH*SHOP.resin.machineRate*qty,material=resinMl*SHOP.resin.resin[$('p_material_resin').value]*qty,setup=SHOP.resin.setup,discount=Math.min(.08,Math.max(0,qty-1)*.01),production=(material+machine)*(1-discount),pre=production+setup,total=pre/(1-SHOP.resin.margin),belowMinOrder=total<SHOP.resin.minOrder;
++ return {material,machine,process:0,setup,total,discount,timeH:timeH+post,totalH:(timeH+post)*qty,turn:turnaround((timeH+post)*qty),machineName:`ELEGOO SATURN 4 · ${$('p_material_resin').selectedOptions[0].text.toUpperCase()}`,detail:`${round(resinMl,1)} ml/part · ${layers} layers`,profit:total-pre,base:pre,confidence:slicerConfirmed?'high':'medium',confidenceText:slicerConfirmed?'High — slicer-confirmed resin and time':'Medium — exposure/lift model; support layout can change usage',belowMinOrder,minOrder:SHOP.resin.minOrder};
+ }
+ 
+ function syncLockedRates(){
+@@ -1807,6 +1824,7 @@
+   if($('r_engrave_line'))$('r_engrave_line').closest('.line').classList.add('hidden');
+   setDisplay('r_setup_cost','—');setDisplay('r_time','—');setDisplay('r_discount','—');
+   setDisplay('r_qtylabel','');setDisplay('r_total','—');setDisplay('r_turnaround','—');setDisplay('r_machine_name','—');
++  $('r_min_order_note').classList.add('hidden');
+   const badge=$('confidenceBadge'); badge.className='confidence'; badge.textContent='Upload a file to get a price';
+   $('breakdownNote').textContent='These are placeholder defaults, not a quote yet. Upload a design file above — the price is calculated from what\u2019s actually in it.';
+   $('breakdownFull').innerHTML='';
+@@ -1825,13 +1843,20 @@
+   setDisplay('r_setup_cost',NGN(q.setup));setDisplay('r_time',fmtHours(q.timeH));setDisplay('r_discount',q.discount?`−${Math.round(q.discount*100)}%`:'0%');
+   const qty=service==='laser'?num('l_qty',1):num('p_qty',1);
+   setDisplay('r_qtylabel',qty+' '+(qty===1?'unit':'units'));setDisplay('r_total',NGN(q.total));setDisplay('r_turnaround',q.turn);setDisplay('r_machine_name',q.machineName);
++  const minNote=$('r_min_order_note');
++  if(q.belowMinOrder){
++   minNote.classList.remove('hidden');
++   minNote.innerHTML=`This comes to <b>${NGN(q.total)}</b> — below our <b>${NGN(q.minOrder)}</b> minimum for an online quote request. Message us on WhatsApp to arrange this order directly, or increase the quantity above.`;
++  }else{
++   minNote.classList.add('hidden');
++  }
+   confidenceLabel(q);
+   $('breakdownNote').textContent=`Material/consumables ${NGN(q.material)} · ${service==='laser'?'cutting '+NGN(q.process||0)+' · ':''} machine ${NGN(q.machine)} · setup ${NGN(q.setup)}${q.discount?' · batch discount '+Math.round(q.discount*100)+'%':''}. Estimate valid for ${QUOTE_VALID_DAYS} days, subject to final file/material review.`;
+   renderBreakdownFull(q);
+   compareProcesses();
+   renderNestPreview();
+   updateCTA(); saveDraft();
+- }catch(err){lastQuote=null;setDisplay('r_total','—');setDisplay('r_time','—');setDisplay('r_turnaround','—');$('requestBtn')?.setAttribute('disabled','disabled');console.warn(err)}
++ }catch(err){lastQuote=null;setDisplay('r_total','—');setDisplay('r_time','—');setDisplay('r_turnaround','—');$('r_min_order_note').classList.add('hidden');$('requestBtn')?.setAttribute('disabled','disabled');console.warn(err)}
+ }
+ function leadPayload(){
+  const customer=$('customer').value.trim(), contact=$('contact').value.trim();
+@@ -1840,7 +1865,7 @@
+  // Reuse the ref already shown in the on-screen quote summary rather than minting a new one
+  // here, so the number the customer reviewed is the exact number that ends up in Supabase/
+  // email/WhatsApp — falls back to generating one only if the summary was somehow never shown.
+- const ref=pendingQuoteRef||'FQ-'+Date.now().toString(36).toUpperCase();
++ const ref=pendingQuoteRef||randomRef('FQ');
+  return {id:ref,date:new Date().toISOString(),customer,contact,email:$('email').value.trim(),deadline:$('deadline').value,notes:$('notes').value.trim(),service,quote:lastQuote,file:$('dzFile').textContent.trim(),summary:service==='laser'?'CO₂ Laser Cutting':service==='fdm'?'FDM 3D Printing':'MSLA Resin Printing',preflightConfirmed:true};
+ }
+ function buildQuoteText(lead, trackable){
+@@ -1916,7 +1941,7 @@
+  const msg=$('trackStatusMsg'); msg.textContent='Looking up your order…'; msg.className='status';
+  try{
+   if(!window.fabquoteSupabase) throw new Error('Tracking service unavailable — Supabase client did not load.');
+-  const {data,error}=await window.fabquoteSupabase.from('fabquote_leads').select('*').eq('quote_ref',code).limit(1).maybeSingle();
++  const {data,error}=await window.fabquoteSupabase.from('fabquote_tracking').select('*').eq('quote_ref',code).limit(1).maybeSingle();
+   if(error) throw error;
+   if(!data){
+    msg.textContent='No order found for this tracking code. Double-check the link, or message the shop directly.';
+@@ -2024,7 +2049,7 @@
+  const ready=!!(designConfirmed&&lastQuote);
+  box.classList.toggle('hidden',!ready);
+  if(!ready){ pendingQuoteRef=null; return; }
+- if(!pendingQuoteRef) pendingQuoteRef='FQ-'+Date.now().toString(36).toUpperCase();
++ if(!pendingQuoteRef) pendingQuoteRef=randomRef('FQ');
+  const qty=service==='laser'?Math.max(1,Math.floor(num('l_qty',1))):Math.max(1,Math.floor(num('p_qty',1)));
+  setDisplay('qs_ref',pendingQuoteRef);
+  setDisplay('qs_service',service==='laser'?'CO₂ Laser Cutting':service==='fdm'?'FDM 3D Printing':'MSLA Resin Printing');

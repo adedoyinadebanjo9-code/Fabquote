@@ -151,8 +151,8 @@ footer{margin-top:30px;padding-top:20px;border-top:1px solid var(--border);color
 (() => {
 'use strict';
 const $=id=>document.getElementById(id);
-const SUPABASE_URL="https://kefjbkzihmziovvhhueu.supabase.co";
-const SUPABASE_KEY="sb_publishable_3khyOwuggvMfSiMnuHIXsg_GYR5UGfs";
+const SUPABASE_URL="https://uoqczltfifgwomnmestg.supabase.co";
+const SUPABASE_KEY="sb_publishable_s6edMJRTU8i-CtXTTc-bqA_mK_LgGGQ";
 const sb=window.supabase.createClient(SUPABASE_URL,SUPABASE_KEY);
 const NGN=n=>'₦'+Math.max(0,Math.round(Number(n)||0)).toLocaleString('en-NG');
 
@@ -349,7 +349,7 @@ const DEFAULTS = {
  fdm_materials:{pla:32,petg:38,abs:35},
  resin_materials:{standard:75,tough:90,water:82},
  laser_machineRate:1800, laser_setup:600, laser_minOrder:1800, laser_margin:0.18,
- laser_cutRate:6.5, laser_engraveLineRate:4.5, laser_engraveAreaRate:55,
+ laser_cutRate:6.5, laser_engraveLineRate:4.5, laser_engraveAreaRate:55, laser_minMaterialFraction:0,
  fdm_machineRate:1000, fdm_setup:500, fdm_minOrder:1800, fdm_margin:0.18,
  resin_machineRate:900, resin_setup:600, resin_minOrder:2200, resin_margin:0.18,
  queue_days:0
@@ -365,7 +365,8 @@ const RATE_GROUPS=[
   {key:'laser_margin',label:'Margin (0–1, e.g. 0.18)',step:0.01},
   {key:'laser_cutRate',label:'Cut ₦/10mm',step:0.1},
   {key:'laser_engraveLineRate',label:'Engrave line ₦/10mm',step:0.1},
-  {key:'laser_engraveAreaRate',label:'Engrave area ₦/cm²',step:0.1}
+  {key:'laser_engraveAreaRate',label:'Engrave area ₦/cm²',step:0.1},
+  {key:'laser_minMaterialFraction',label:'Min material charge (0–1 = 0–100% of sheet price; 0 = off)',step:0.01,min:0,max:1}
  ]},
  {title:'FDM rates',fields:[
   {key:'fdm_machineRate',label:'Machine ₦/hr',step:1},
@@ -427,7 +428,7 @@ async function loadPricing(){
   <div style="margin-bottom:14px">
    <div style="font:700 11px 'Space Grotesk';text-transform:uppercase;letter-spacing:.06em;color:var(--dim);margin-bottom:8px">${escapeHtml(g.title)}</div>
    <div class="field-row three">
-    ${g.fields.map(f=>`<div class="field"><label>${escapeHtml(f.label)}</label><input type="number" step="${f.step}" data-rate="${f.key}" value="${rateVal(f.key)}"></div>`).join('')}
+    ${g.fields.map(f=>`<div class="field"><label>${escapeHtml(f.label)}</label><input type="number" step="${f.step}"${f.min!==undefined?` min="${f.min}"`:''}${f.max!==undefined?` max="${f.max}"`:''} data-rate="${f.key}" value="${rateVal(f.key)}"></div>`).join('')}
    </div>
   </div>`).join('');
 
@@ -445,6 +446,10 @@ async function loadPricing(){
   <div style="overflow-x:auto;margin-bottom:8px"><table><thead><tr><th>Type</th><th>₦/ml</th></tr></thead><tbody>${resinRows}</tbody></table></div>
   <div style="display:flex;gap:8px;align-items:center;margin-bottom:22px"><button class="btn small" id="saveResinMaterials">Save resin prices</button><span class="status-msg" id="status_resin_materials"></span></div>
 
+  <div class="note" style="margin:0 0 14px">
+   <b>Minimum order</b> is now shown to the customer as a disclosed minimum, not a silent override — a small job's real price is shown as-is, with a note telling the customer to message you on WhatsApp or increase quantity if it's below "Minimum order ₦" for that process.
+   <b>Min material charge</b> is a separate, optional floor under the laser material line only (0 = off by default). Only raise it above 0 if you specifically want a guaranteed minimum material charge regardless of part size — it will stack with "Minimum order ₦" above, not replace it.
+  </div>
   ${rateGroupsHtml}
   <div style="display:flex;gap:8px;align-items:center"><button class="btn small" id="saveRates">Save all rates</button><span class="status-msg" id="status_rates"></span></div>
  `;
