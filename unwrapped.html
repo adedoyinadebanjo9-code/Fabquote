@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Money Wrapped 2026</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400;12..96,800&display=swap">
+<style>
+:root{--ink:#14110f;--paper:#fff7e8;--pink:#ff4f8b;--lime:#c8f05a;--violet:#6a3df0;--orange:#ff8a2a;--sky:#4cc9f0;
+color-scheme:dark;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+*,*::before,*::after{box-sizing:inherit}
+html,body{height:100%;margin:0;background:var(--ink);color:var(--paper);font-family:"Bricolage Grotesque",system-ui,-apple-system,"Segoe UI",sans-serif}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+button{font:inherit;cursor:pointer}
+button:focus-visible,textarea:focus-visible{outline:3px solid var(--lime);outline-offset:3px}
+#setup{max-width:560px;margin:0 auto;padding:28px 20px 40px}
+#setup h1{font-size:clamp(44px,12vw,76px);line-height:.92;margin:12px 0 14px;font-weight:800;letter-spacing:-.03em}
+#setup p{font-size:18px;line-height:1.45;margin:0 0 18px;max-width:46ch}
+textarea{width:100%;height:170px;border-radius:14px;border:2px solid var(--paper);background:transparent;color:var(--paper);padding:14px;font:15px/1.5 ui-monospace,Menlo,Consolas,monospace;resize:vertical}
+.row{display:flex;flex-wrap:wrap;gap:10px;margin-top:14px}
+.btn{border:0;border-radius:999px;padding:14px 24px;font-weight:800;font-size:17px;background:var(--lime);color:var(--ink)}
+.btn.alt{background:transparent;color:var(--paper);border:2px solid var(--paper)}
+#err{color:var(--pink);min-height:24px;margin-top:10px;font-weight:800}
+.fine{font-size:14px!important;opacity:.7;margin-top:26px!important}
+#story{position:fixed;inset:0;display:none;overflow:hidden;user-select:none;-webkit-user-select:none}
+#bars{position:absolute;left:14px;right:14px;top:calc(env(safe-area-inset-top,0px) + 12px);display:flex;gap:5px;z-index:3}
+#bars i{flex:1;height:4px;border-radius:4px;background:rgba(0,0,0,.22);overflow:hidden}
+#bars i b{display:block;height:100%;width:0;background:currentColor}
+#bars i.done b{width:100%}
+#bars i.cur b{width:100%;transform-origin:left;animation:fill var(--dur,7s) linear forwards}
+@keyframes fill{from{transform:scaleX(0)}to{transform:scaleX(1)}}
+#close{position:absolute;right:14px;top:calc(env(safe-area-inset-top,0px) + 26px);z-index:4;background:none;border:0;color:inherit;font-size:30px;line-height:1;padding:6px 10px}
+.slide{position:absolute;inset:0;display:flex;flex-direction:column;justify-content:center;padding:90px 26px 60px;transition:background .3s}
+.slide .in{max-width:640px;width:100%;margin:0 auto}
+.small{font-size:clamp(20px,4.6vw,28px);font-weight:400;line-height:1.25;margin:0 0 10px}
+.big{font-size:clamp(52px,15vw,120px);line-height:.9;font-weight:800;letter-spacing:-.035em;margin:0;word-break:break-word}
+.mid{font-size:clamp(34px,9vw,64px);line-height:.98;font-weight:800;letter-spacing:-.025em;margin:0 0 14px}
+.note{font-size:clamp(18px,4.2vw,24px);line-height:1.35;margin:16px 0 0;max-width:30ch}
+.rank{list-style:none;padding:0;margin:14px 0 0;display:grid;gap:12px}
+.rank li{display:grid;grid-template-columns:1fr auto;gap:2px 12px;align-items:end;font-size:clamp(20px,5vw,28px);font-weight:800}
+.rank li span{font-weight:400;font-size:.75em}
+.rank .bar{grid-column:1/-1;height:12px;border-radius:12px;background:currentColor;transform-origin:left;animation:fill .9s cubic-bezier(.2,.8,.2,1) both}
+.pop{animation:pop .6s cubic-bezier(.2,1.3,.4,1) both}
+@keyframes pop{from{transform:scale(.7) rotate(-4deg);opacity:0}to{transform:none;opacity:1}}
+.tap{position:absolute;top:0;bottom:0;z-index:2}
+#tl{left:0;width:33%}#tr{right:0;width:67%}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<main id="setup">
+  <h1>Your money, wrapped.</h1>
+  <p>Paste your spending for the year, one line each: date, category, amount. We’ll turn it into a story you can tap through.</p>
+  <textarea id="data" aria-label="Spending data" placeholder="2026-01-04, Food, 4500&#10;2026-01-06, Transport, 1200&#10;2026-01-09, Data, 3500"></textarea>
+  <div id="err" role="alert"></div>
+  <div class="row">
+    <button class="btn" id="go">Play my story</button>
+    <button class="btn alt" id="sample">Try sample data</button>
+    <button class="btn alt" id="pick">Upload CSV</button>
+    <input type="file" id="file" accept=".csv,.txt" hidden>
+  </div>
+  <p class="fine">Everything runs in your browser. Nothing you paste or upload is sent anywhere. Amounts are read as naira.</p>
+</main>
+<section id="story" aria-label="Your money story">
+  <div id="bars"></div>
+  <button id="close" aria-label="Close story">×</button>
+  <div class="tap" id="tl" aria-label="Previous"></div>
+  <div class="tap" id="tr" aria-label="Next"></div>
+  <div id="slide" class="slide"></div>
+</section>
+<script>
+(function(){
+var $=function(i){return document.getElementById(i)};
+var N=function(v){return "₦"+Math.round(v).toLocaleString("en-NG")};
+var MONTHS=["January","February","March","April","May","June","July","August","September","October","November","December"];
+var rows=[],slides=[],idx=0,timer=null;
+
+function parse(t){
+  var out=[];
+  t.split(/\r?\n/).forEach(function(l){
+    var p=l.split(",").map(function(s){return s.trim()});
+    if(p.length<3)return;
+    var amt=parseFloat(p[p.length-1].replace(/[₦,\s]/g,""));
+    if(!isFinite(amt)||amt<=0)return;
+    var d=new Date(p[0]);
+    out.push({d:isNaN(d)?null:d,cat:p[1]||"Other",amt:amt,note:p.length>3?p[2]:""});
+  });
+  return out;
+}
+function sample(){
+  var s=7,r=function(){s=(s*9301+49297)%233280;return s/233280};
+  var cats=[["Food delivery",2200,6500,60],["Transport",800,3500,70],["Data and airtime",1500,5000,30],["Rent",90000,90000,12],["Fun",2000,15000,25],["Shopping",4000,40000,14],["Bills",3000,18000,16]];
+  var lines=[];
+  cats.forEach(function(c){for(var i=0;i<c[3];i++){
+    var m=c[0]=="Rent"?i:Math.floor(r()*12),dd=c[0]=="Rent"?1:1+Math.floor(r()*27);
+    lines.push("2026-"+String(m+1).padStart(2,"0")+"-"+String(dd).padStart(2,"0")+", "+c[0]+", "+Math.round(c[1]+r()*(c[2]-c[1])));
+  }});
+  lines.sort();return lines.join("\n");
+}
+function personality(c){
+  var k=c.toLowerCase();
+  if(/food|eat|restaurant|delivery|chop/.test(k))return["The Delivery Loyalist","Your kitchen is a rumour. Your riders know your gate by heart."];
+  if(/transport|uber|bolt|fuel|bus|danfo/.test(k))return["The Road Warrior","Lagos traffic funded your year, and you showed up anyway."];
+  if(/data|airtime|network/.test(k))return["The Always Online","Your data bundle works harder than most people."];
+  if(/rent|housing|house/.test(k))return["The Landlord’s Favourite","Home came first. Everything else fit around it."];
+  if(/shop|cloth|fashion/.test(k))return["The Main Character","Every outfit is a plan. Some plans cost more than others."];
+  if(/fun|out|party|entertain/.test(k))return["The Life of the Party","You paid for good memories and got them."];
+  return["The "+c+" Devotee","One category clearly had your heart this year."];
+}
+function build(){
+  var tot=0,cat={},mon={},big=rows[0];
+  rows.forEach(function(x){tot+=x.amt;cat[x.cat]=(cat[x.cat]||0)+x.amt;
+    if(x.d){var m=x.d.getMonth();mon[m]=(mon[m]||0)+x.amt}
+    if(x.amt>big.amt)big=x});
+  var cs=Object.keys(cat).map(function(k){return[k,cat[k]]}).sort(function(a,b){return b[1]-a[1]});
+  var top=cs[0],share=Math.round(top[1]/tot*100),per=personality(top[0]);
+  var ms=Object.keys(mon).map(function(k){return[+k,mon[k]]}).sort(function(a,b){return b[1]-a[1]});
+  var S=[];
+  S.push({bg:"var(--violet)",fg:"var(--lime)",h:'<p class="small">Your year in money</p><h2 class="big pop">Let’s see where it went.</h2><p class="note">'+rows.length+' payments. Tap to begin.</p>'});
+  S.push({bg:"var(--pink)",fg:"var(--ink)",h:'<p class="small">This year you spent</p><h2 class="big" data-count="'+tot+'">'+N(0)+'</h2><p class="note">That’s about '+N(tot/12)+' a month.</p>'});
+  S.push({bg:"var(--lime)",fg:"var(--ink)",h:'<p class="small">Your biggest category was</p><h2 class="mid pop">'+esc(top[0])+'</h2><h2 class="big">'+share+'%</h2><p class="note">of everything you spent, '+N(top[1])+' in total.</p>'});
+  var mx=cs[0][1],li=cs.slice(0,5).map(function(c,i){return'<li><div>'+esc(c[0])+'</div><span>'+N(c[1])+'</span><div class="bar" style="width:'+Math.max(6,c[1]/mx*100)+'%;animation-delay:'+(i*.12)+'s"></div></li>'}).join("");
+  S.push({bg:"var(--orange)",fg:"var(--ink)",h:'<p class="small">Your top '+Math.min(5,cs.length)+'</p><ul class="rank">'+li+'</ul>'});
+  S.push({bg:"var(--sky)",fg:"var(--ink)",h:'<p class="small">Your single biggest spend</p><h2 class="big pop">'+N(big.amt)+'</h2><p class="note">'+esc(big.cat)+(big.note?", "+esc(big.note):"")+(big.d?", on "+big.d.getDate()+" "+MONTHS[big.d.getMonth()]:"")+'.</p>'});
+  if(ms.length)S.push({bg:"var(--ink)",fg:"var(--paper)",h:'<p class="small">Your most expensive month</p><h2 class="big pop" style="color:var(--pink)">'+MONTHS[ms[0][0]]+'</h2><p class="note">You spent '+N(ms[0][1])+'. Your calmest was '+MONTHS[ms[ms.length-1][0]]+' at '+N(ms[ms.length-1][1])+'.</p>'});
+  S.push({bg:"var(--violet)",fg:"var(--lime)",h:'<p class="small">Your money personality</p><h2 class="mid pop">'+esc(per[0])+'</h2><p class="note">'+per[1]+'</p>'});
+  var sum="My Money Wrapped 2026: I spent "+N(tot)+". Top category: "+top[0]+" ("+share+"%). Personality: "+per[0]+".";
+  S.push({bg:"var(--paper)",fg:"var(--ink)",h:'<p class="small">That’s your year</p><h2 class="mid">'+N(tot)+' spent. '+esc(per[0])+'.</h2><div class="row"><button class="btn" id="copy" style="background:var(--ink);color:var(--paper)">Copy my summary</button><button class="btn alt" id="again" style="color:var(--ink);border-color:var(--ink)">Edit my data</button></div>',sum:sum});
+  return S;
+}
+function esc(s){return String(s).replace(/[&<>"]/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]})}
+var calm=window.matchMedia&&matchMedia("(prefers-reduced-motion:reduce)").matches;
+function show(i){
+  idx=Math.max(0,Math.min(slides.length-1,i));
+  var s=slides[idx],el=$("slide"),st=$("story");
+  st.style.background=s.bg;st.style.color=s.fg;
+  el.innerHTML='<div class="in">'+s.h+'</div>';
+  var b=$("bars");b.innerHTML="";
+  slides.forEach(function(_,j){var e=document.createElement("i");e.innerHTML="<b></b>";if(j<idx)e.className="done";else if(j==idx&&idx<slides.length-1&&!calm)e.className="cur";else if(j==idx)e.className="done";b.appendChild(e)});
+  var c=el.querySelector("[data-count]");
+  if(c){var T=+c.getAttribute("data-count"),t0=performance.now();
+    (function f(n){var p=calm?1:Math.min(1,(n-t0)/1500);c.textContent=N(T*(1-Math.pow(1-p,3)));if(p<1)requestAnimationFrame(f)})(t0)}
+  var cp=$("copy");
+  if(cp){cp.onclick=function(){try{navigator.clipboard.writeText(s.sum).then(function(){cp.textContent="Copied"},function(){cp.textContent="Copy failed"})}catch(e){cp.textContent="Copy failed"}};
+    $("again").onclick=close}
+  clearTimeout(timer);
+  if(!calm&&idx<slides.length-1)timer=setTimeout(function(){show(idx+1)},7000);
+}
+function open(){
+  var r=parse($("data").value);
+  if(!r.length){$("err").textContent="No valid lines found. Use: date, category, amount.";return}
+  $("err").textContent="";rows=r;slides=build();
+  $("setup").style.display="none";$("story").style.display="block";show(0);
+}
+function close(){clearTimeout(timer);$("story").style.display="none";$("setup").style.display="block"}
+$("go").onclick=open;
+$("sample").onclick=function(){$("data").value=sample();open()};
+$("pick").onclick=function(){$("file").click()};
+$("file").onchange=function(e){var f=e.target.files[0];if(!f)return;var rd=new FileReader();rd.onload=function(){$("data").value=rd.result;open()};rd.readAsText(f)};
+$("tr").onclick=function(){show(idx+1)};
+$("tl").onclick=function(){show(idx-1)};
+$("close").onclick=close;
+document.addEventListener("keydown",function(e){if($("story").style.display!=="block")return;
+  if(e.key=="ArrowRight"||e.key==" ")show(idx+1);else if(e.key=="ArrowLeft")show(idx-1);else if(e.key=="Escape")close()});
+})();
+</script>
+</body>
+</html>
