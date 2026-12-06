@@ -91,11 +91,11 @@ function parse(t){
 }
 function sample(){
   var s=7,r=function(){s=(s*9301+49297)%233280;return s/233280};
-  var cats=[["Food delivery",2200,6500,60],["Transport",800,3500,70],["Data and airtime",1500,5000,30],["Rent",90000,90000,12],["Fun",2000,15000,25],["Shopping",4000,40000,14],["Bills",3000,18000,16]];
+  var cats=[["Food delivery",2200,6500,60,["Chowdeck order","Chowdeck order","KFC Ikeja","Mr Biggs"]],["Transport",800,3500,70,["Bolt ride","Uber trip","Fuel Total"]],["Data and airtime",1500,5000,30,["MTN data bundle","Airtel airtime"]],["Rent",90000,90000,12,["Rent payment"]],["Fun",2000,15000,25,["Cinema Genesis","Club cover","Game night"]],["Shopping",4000,40000,14,["Jumia order","Shein order"]],["Bills",3000,18000,16,["DSTV subscription","IKEDC electricity"]],["Transfers",3000,40000,40,["Transfer to Chidi Okafor","Transfer to Mum","Transfer to Tunde Bakare","Transfer to Amaka Eze","Transfer to Seun Adeyemi"]]];
   var lines=[];
   cats.forEach(function(c){for(var i=0;i<c[3];i++){
     var m=c[0]=="Rent"?i:Math.floor(r()*12),dd=c[0]=="Rent"?1:1+Math.floor(r()*27);
-    lines.push("2026-"+String(m+1).padStart(2,"0")+"-"+String(dd).padStart(2,"0")+", "+c[0]+", "+Math.round(c[1]+r()*(c[2]-c[1])));
+    lines.push("2026-"+String(m+1).padStart(2,"0")+"-"+String(dd).padStart(2,"0")+", "+c[0]+", "+c[4][Math.floor(r()*r()*c[4].length)]+", "+Math.round(c[1]+r()*(c[2]-c[1])));
   }});
   lines.sort();return lines.join("\n");
 }
@@ -107,26 +107,62 @@ function personality(c){
   if(/rent|housing|house/.test(k))return["The Landlord’s Favourite","Home came first. Everything else fit around it."];
   if(/shop|cloth|fashion/.test(k))return["The Main Character","Every outfit is a plan. Some plans cost more than others."];
   if(/fun|out|party|entertain/.test(k))return["The Life of the Party","You paid for good memories and got them."];
+  if(/transfer/.test(k))return["The Generous Sender","A lot of your money went into other people’s hands. Mostly on purpose."];
   return["The "+c+" Devotee","One category clearly had your heart this year."];
 }
+var WD=["Sunday","Monday","Tuesday","Wednesday","Thursday","Friday","Saturday"];
+var BANKS=/\b(opay|kuda|palmpay|moniepoint|gtbank|gtb|access|zenith|uba|first ?bank|fcmb|sterling|wema|union|polaris|fidelity|ecobank|stanbic|keystone|bank|plc|ltd|limited|nip|ref|trf)\b/gi;
+function cap(x){return x[0].toUpperCase()+x.slice(1).toLowerCase()}
+function person(t){
+  if(!/transfer|trf|\bnip\b|sent to|send to/i.test(t))return null;
+  var m=t.match(/\bto\s+([A-Za-z][A-Za-z .'\-]{2,40})/i)||t.match(/(?:transfer|trf)\s*(?:from|-|:)?\s*([A-Za-z][A-Za-z .'\-]{2,40})/i);
+  if(!m)return null;
+  var w=m[1].replace(BANKS,"").replace(/[^A-Za-z .'\-]/g,"").trim().split(/\s+/).filter(Boolean).slice(0,3);
+  if(!w.length||w.join("").length<3)return null;
+  return w.map(cap).join(" ");
+}
+function merch(t){
+  if(!t)return null;
+  var w=t.replace(BANKS,"").replace(/[^A-Za-z ]/g," ").trim().split(/\s+/).filter(function(x){return x.length>1}).slice(0,2);
+  return w.length?w.map(cap).join(" "):null;
+}
+function tally(x,ppl,mer,wd,day){
+  var add=function(o,k,a){var e=o[k]||(o[k]={n:0,t:0});e.n++;e.t+=a};
+  var p=person(x.note||""),mc=p?null:merch(x.note||"");
+  if(p)add(ppl,p,x.amt);else if(mc)add(mer,mc,x.amt);
+  if(x.d){add(wd,x.d.getDay(),x.amt);add(day,new Date(x.d.getFullYear(),x.d.getMonth(),x.d.getDate()).getTime(),x.amt)}
+}
+function rank(a){var mx=a[0].t;return a.map(function(c,i){return'<li><div>'+esc(c.k)+'</div><span>'+N(c.t)+'</span><div class="bar" style="width:'+Math.max(6,c.t/mx*100)+'%;animation-delay:'+(i*.12)+'s"></div></li>'}).join("")}
 function build(){
-  var tot=0,cat={},mon={},big=rows[0];
+  var tot=0,cat={},mon={},big=rows[0],ppl={},mer={},wd={},day={};
   rows.forEach(function(x){tot+=x.amt;cat[x.cat]=(cat[x.cat]||0)+x.amt;
     if(x.d){var m=x.d.getMonth();mon[m]=(mon[m]||0)+x.amt}
-    if(x.amt>big.amt)big=x});
+    if(x.amt>big.amt)big=x;tally(x,ppl,mer,wd,day)});
   var cs=Object.keys(cat).map(function(k){return[k,cat[k]]}).sort(function(a,b){return b[1]-a[1]});
   var top=cs[0],share=Math.round(top[1]/tot*100),per=personality(top[0]);
   var ms=Object.keys(mon).map(function(k){return[+k,mon[k]]}).sort(function(a,b){return b[1]-a[1]});
+  var rk=function(o,by){return Object.keys(o).map(function(k){return{k:k,n:o[k].n,t:o[k].t}}).sort(function(a,b){return b[by]-a[by]})};
+  var pl=rk(ppl,"t"),pp=pl[0],mt=rk(mer,"t")[0],mf=rk(mer,"n")[0],wk=rk(wd,"t")[0],bd=rk(day,"t")[0];
+  var dk=Object.keys(day).map(Number).sort(function(a,b){return a-b}),st=0,cu=0;
+  dk.forEach(function(t,i){cu=(i&&Math.round((t-dk[i-1])/864e5)==1)?cu+1:1;if(cu>st)st=cu});
+  var ds=rows.filter(function(x){return x.d}).map(function(x){return+x.d}),span=ds.length?Math.round((Math.max.apply(null,ds)-Math.min.apply(null,ds))/864e5)+1:0,free=span-dk.length;
   var S=[];
   S.push({bg:"var(--violet)",fg:"var(--lime)",h:'<p class="small">Your year in money</p><h2 class="big pop">Let’s see where it went.</h2><p class="note">'+rows.length+' payments. Tap to begin.</p>'});
   S.push({bg:"var(--pink)",fg:"var(--ink)",h:'<p class="small">This year you spent</p><h2 class="big" data-count="'+tot+'">'+N(0)+'</h2><p class="note">That’s about '+N(tot/12)+' a month.</p>'});
   S.push({bg:"var(--lime)",fg:"var(--ink)",h:'<p class="small">Your biggest category was</p><h2 class="mid pop">'+esc(top[0])+'</h2><h2 class="big">'+share+'%</h2><p class="note">of everything you spent, '+N(top[1])+' in total.</p>'});
   var mx=cs[0][1],li=cs.slice(0,5).map(function(c,i){return'<li><div>'+esc(c[0])+'</div><span>'+N(c[1])+'</span><div class="bar" style="width:'+Math.max(6,c[1]/mx*100)+'%;animation-delay:'+(i*.12)+'s"></div></li>'}).join("");
   S.push({bg:"var(--orange)",fg:"var(--ink)",h:'<p class="small">Your top '+Math.min(5,cs.length)+'</p><ul class="rank">'+li+'</ul>'});
+  var BN='font-size:clamp(44px,12vw,92px)';
+  if(pp){S.push({bg:"var(--lime)",fg:"var(--ink)",h:'<p class="small">The person you sent the most money to</p><h2 class="mid pop" style="'+BN+'">'+esc(pp.k)+'</h2><p class="note">'+N(pp.t)+' across '+pp.n+' transfer'+(pp.n>1?'s':'')+'.</p>'});
+    if(pl.length>1)S.push({bg:"var(--violet)",fg:"var(--lime)",h:'<p class="small">Your top '+Math.min(5,pl.length)+' people</p><ul class="rank">'+rank(pl.slice(0,5))+'</ul>'})}
+  if(mt){S.push({bg:"var(--pink)",fg:"var(--ink)",h:'<p class="small">The place that took the most of your money</p><h2 class="mid pop" style="'+BN+'">'+esc(mt.k)+'</h2><p class="note">'+N(mt.t)+' over '+mt.n+' payment'+(mt.n>1?'s':'')+'.</p>'});
+    if(mf.k!==mt.k)S.push({bg:"var(--orange)",fg:"var(--ink)",h:'<p class="small">The one you couldn’t stay away from</p><h2 class="mid pop" style="'+BN+'">'+esc(mf.k)+'</h2><p class="note">'+mf.n+' payments, '+N(mf.t)+' in all.</p>'})}
   S.push({bg:"var(--sky)",fg:"var(--ink)",h:'<p class="small">Your single biggest spend</p><h2 class="big pop">'+N(big.amt)+'</h2><p class="note">'+esc(big.cat)+(big.note?", "+esc(big.note):"")+(big.d?", on "+big.d.getDate()+" "+MONTHS[big.d.getMonth()]:"")+'.</p>'});
   if(ms.length)S.push({bg:"var(--ink)",fg:"var(--paper)",h:'<p class="small">Your most expensive month</p><h2 class="big pop" style="color:var(--pink)">'+MONTHS[ms[0][0]]+'</h2><p class="note">You spent '+N(ms[0][1])+'. Your calmest was '+MONTHS[ms[ms.length-1][0]]+' at '+N(ms[ms.length-1][1])+'.</p>'});
+  if(wk){var bt=new Date(+bd.k);S.push({bg:"var(--lime)",fg:"var(--ink)",h:'<p class="small">Your most expensive day of the week</p><h2 class="big pop">'+WD[wk.k]+'</h2><p class="note">'+N(wk.t)+' left your account on '+WD[wk.k]+'s. Your costliest single day was '+bt.getDate()+' '+MONTHS[bt.getMonth()]+', at '+N(bd.t)+'.</p>'})}
+  if(span>1)S.push({bg:"var(--orange)",fg:"var(--ink)",h:'<p class="small">Days you spent nothing</p><h2 class="big pop">'+free+'</h2><p class="note">Out of '+span+' days. Your longest run of spending every day lasted '+st+' day'+(st>1?'s':'')+'.</p>'});
   S.push({bg:"var(--violet)",fg:"var(--lime)",h:'<p class="small">Your money personality</p><h2 class="mid pop">'+esc(per[0])+'</h2><p class="note">'+per[1]+'</p>'});
-  var sum="My Money Wrapped 2026: I spent "+N(tot)+". Top category: "+top[0]+" ("+share+"%). Personality: "+per[0]+".";
+  var sum="My Money Wrapped 2026: I spent "+N(tot)+". Top category: "+top[0]+" ("+share+"%). Personality: "+per[0]+"."+(pp?" Sent the most money to "+pp.k+".":"");
   S.push({bg:"var(--paper)",fg:"var(--ink)",h:'<p class="small">That’s your year</p><h2 class="mid">'+N(tot)+' spent. '+esc(per[0])+'.</h2><div class="row"><button class="btn" id="copy" style="background:var(--ink);color:var(--paper)">Copy my summary</button><button class="btn alt" id="again" style="color:var(--ink);border-color:var(--ink)">Edit my data</button></div>',sum:sum});
   return S;
 }
@@ -158,7 +194,7 @@ function close(){clearTimeout(timer);$("story").style.display="none";$("setup").
 var LIBS={xlsx:"https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js",pdf:"https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js",pdfw:"https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js"};
 function lib(u){return new Promise(function(ok,no){if(document.querySelector('script[src="'+u+'"]'))return ok();var s=document.createElement("script");s.src=u;s.onload=ok;s.onerror=function(){no(new Error("Could not load the file reader. Check your connection and try again."))};document.head.appendChild(s)})}
 var CATS=[["Food",/food|chowdeck|kfc|chicken|pizza|dominos|restaurant|bukka|biggs|shawarma|cafe|bakery|grocer|supermarket|shoprite|spar\b/i],["Transport",/uber|bolt|indrive|fuel|petrol|filling|transport|\bbus\b|brt|keke/i],["Data and airtime",/mtn|airtel|\bglo\b|9mobile|airtime|\bdata\b|smile|spectranet/i],["Bills",/dstv|gotv|startimes|showmax|netflix|spotify|ikedc|ekedc|electric|nepa|prepaid|water|insurance|subscription/i],["Shopping",/jumia|konga|shop|store|mall|amazon|aliexpress|temu|shein/i],["Rent",/rent|landlord|lease/i]];
-function guess(t){for(var i=0;i<CATS.length;i++)if(CATS[i][1].test(t))return CATS[i][0];return "Transfers and other"}
+function guess(t){if(/transfer|trf|\bnip\b/i.test(t))return "Transfers";for(var i=0;i<CATS.length;i++)if(CATS[i][1].test(t))return CATS[i][0];return "Transfers and other"}
 var AMT=/^[₦N]?-?\d[\d,]*\.\d{2}$/;
 function pad(n){return String(n).padStart(2,"0")}
 function iso(d){return d.getFullYear()+"-"+pad(d.getMonth()+1)+"-"+pad(d.getDate())}
